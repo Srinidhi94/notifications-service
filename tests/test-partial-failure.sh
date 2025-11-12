@@ -45,10 +45,13 @@ fi
 # Restart notification service with MOCK_EMAIL_FAIL=true
 echo "🔄 Restarting service with email failure simulation..."
 docker-compose stop notification-service
-docker-compose up -d --no-recreate notification-service -e MOCK_EMAIL_FAIL=true
 
-echo "⏳ Waiting for service to start (3 seconds)..."
-sleep 3
+# Set environment variable and restart service (must recreate to pick up new env var)
+export MOCK_EMAIL_FAIL=true
+docker-compose up -d --force-recreate --no-deps notification-service
+
+echo "⏳ Waiting for service to start (10 seconds)..."
+sleep 10
 
 # Send test event
 EVENT_ID="evt-partial-failure-$(date +%s)"
@@ -81,8 +84,22 @@ echo "$EVENT_JSON" | jq -c '.' | docker exec -i notification-kafka kafka-console
   --topic notification-events
 
 echo ""
-echo "⏳ Waiting for processing (5 seconds)..."
-sleep 5
+echo "⏳ Waiting for Kafka processing..."
+
+# Retry loop: Check database multiple times (Kafka is asynchronous)
+MAX_RETRIES=12
+RETRY_COUNT=0
+EVENT_COUNT=0
+
+while [ $RETRY_COUNT -lt $MAX_RETRIES ] && [ $(echo $EVENT_COUNT | tr -d ' ') -eq 0 ]; do
+    sleep 1
+    EVENT_COUNT=$(docker exec notifications-postgres psql -U postgres -d notifications -t -c \
+      "SELECT COUNT(*) FROM events WHERE event_id = '$EVENT_ID';" 2>/dev/null || echo "0")
+    RETRY_COUNT=$((RETRY_COUNT + 1))
+    if [ $RETRY_COUNT -eq 1 ] || [ $RETRY_COUNT -eq 5 ] || [ $RETRY_COUNT -eq 10 ]; then
+        echo "  Checking database... (attempt $RETRY_COUNT/$MAX_RETRIES)"
+    fi
+done
 
 echo ""
 echo "════════════════════════════════════════════════════════"
@@ -93,7 +110,7 @@ echo "════════════════════════�
 EMAIL_FAILED=$(docker exec notifications-postgres psql -U postgres -d notifications -t -c \
   "SELECT COUNT(*) FROM notifications WHERE event_id = '$EVENT_ID' AND channel = 'email' AND status = 'failed';")
 
-echo "Email notifications (failed): $EMAIL_FAILED"
+echo "Email notifications (failed): $EMAIL_FAILED (after $RETRY_COUNT attempts)"
 
 if [ $(echo $EMAIL_FAILED | tr -d ' ') -gt 0 ]; then
     echo "✅ Email failures detected"
@@ -147,8 +164,10 @@ fi
 # Restore normal operation
 echo ""
 echo "🔄 Restoring service to normal operation..."
+unset MOCK_EMAIL_FAIL
 docker-compose stop notification-service
-docker-compose up -d --no-recreate notification-service
+docker-compose up -d --force-recreate --no-deps notification-service
+sleep 3
 
 echo ""
 echo "════════════════════════════════════════════════════════"

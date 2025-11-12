@@ -67,19 +67,28 @@ echo "$EVENT_JSON" | jq -c '.' | docker exec -i notification-kafka kafka-console
   --topic notification-events
 
 echo ""
-echo "⏳ Waiting for processing (3 seconds)..."
-sleep 3
+echo "⏳ Waiting for Kafka processing..."
+
+# Retry loop: Check database multiple times (Kafka is asynchronous)
+MAX_RETRIES=10
+RETRY_COUNT=0
+EVENT_COUNT=0
+
+while [ $RETRY_COUNT -lt $MAX_RETRIES ] && [ $(echo $EVENT_COUNT | tr -d ' ') -eq 0 ]; do
+    sleep 1
+    EVENT_COUNT=$(docker exec notifications-postgres psql -U postgres -d notifications -t -c \
+      "SELECT COUNT(*) FROM events WHERE event_id = '$EVENT_ID' AND severity = 'LOW';" 2>/dev/null || echo "0")
+    RETRY_COUNT=$((RETRY_COUNT + 1))
+    if [ $RETRY_COUNT -eq 1 ] || [ $RETRY_COUNT -eq 5 ]; then
+        echo "  Checking database... (attempt $RETRY_COUNT/$MAX_RETRIES)"
+    fi
+done
 
 echo ""
 echo "════════════════════════════════════════════════════════"
 echo "  Verification"
 echo "════════════════════════════════════════════════════════"
-
-# Verify event stored
-EVENT_COUNT=$(docker exec notifications-postgres psql -U postgres -d notifications -t -c \
-  "SELECT COUNT(*) FROM events WHERE event_id = '$EVENT_ID' AND severity = 'LOW';")
-
-echo "LOW event stored: $EVENT_COUNT"
+echo "LOW event stored: $EVENT_COUNT (after $RETRY_COUNT attempts)"
 
 # Check priority is set to 4 (lowest)
 PRIORITY_CHECK=$(docker exec notifications-postgres psql -U postgres -d notifications -t -c \

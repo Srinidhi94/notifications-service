@@ -60,7 +60,7 @@ else
     echo "❌ Test 1 FAILED"
 fi
 
-sleep 2
+sleep 3
 
 # Test 2: LOW Severity
 echo ""
@@ -75,7 +75,7 @@ else
     echo "❌ Test 2 FAILED"
 fi
 
-sleep 2
+sleep 3
 
 # Test 3: Idempotency (Duplicate Events)
 echo ""
@@ -90,7 +90,7 @@ else
     echo "❌ Test 3 FAILED"
 fi
 
-sleep 2
+sleep 3
 
 # Test 4: Partial Failure (Per-Channel Retry)
 echo ""
