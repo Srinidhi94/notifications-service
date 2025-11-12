@@ -183,44 +183,179 @@ Expected: Shows 2 users with `cache_age` < 1 minute.
 
 ---
 
-## Test Scenarios
+## Comprehensive Test Suite
 
-### Scenario 1: Single CRITICAL Event
-
-**Purpose:** Verify end-to-end flow for high-priority security alert
+### Run All Tests
 
 ```bash
-# 1. Clean slate
-make clean && make up
+make test-all
+```
 
-# 2. Send test event
+Runs complete test suite covering:
+1. CRITICAL severity event processing
+2. LOW severity event processing  
+3. Idempotency (duplicate event handling)
+4. Partial failure (per-channel retry)
+
+**Expected Output:**
+```
+════════════════════════════════════════════════════════
+  Test Summary
+════════════════════════════════════════════════════════
+Total Tests: 4
+Passed: 4
+Failed: 0
+
+✅ ALL TESTS PASSED!
+```
+
+---
+
+## Individual Test Scenarios
+
+### Test 1: CRITICAL Severity Event
+
+**Purpose:** Verify priority=1 assignment and end-to-end processing
+
+```bash
+make test-critical
+```
+
+**What It Tests:**
+- Event with severity='CRITICAL'
+- Priority mapping (CRITICAL → priority=1)
+- All notifications created and delivered
+- Database polling with retry logic
+
+**Expected Results:**
+- ✅ 1 event stored with severity='CRITICAL'
+- ✅ 5 notifications with priority=1
+- ✅ All notifications status='sent'
+- ✅ Processes within 3-5 seconds
+
+---
+
+### Test 2: LOW Severity Event
+
+**Purpose:** Verify priority=4 assignment and that low-priority events still deliver
+
+```bash
+make test-low-severity
+```
+
+**What It Tests:**
+- Event with severity='LOW'
+- Priority mapping (LOW → priority=4)
+- Low-priority events not dropped
+- Complete processing workflow
+
+**Expected Results:**
+- ✅ 1 event stored with severity='LOW'
+- ✅ 5 notifications with priority=4
+- ✅ All notifications status='sent'
+- ✅ Low priority doesn't prevent delivery
+
+---
+
+### Test 3: Idempotency (Duplicate Event Handling)
+
+**Purpose:** Verify duplicate Kafka messages don't create duplicate notifications
+
+```bash
+make test-idempotency
+```
+
+**What It Tests:**
+- Sends same event_id twice
+- PRIMARY KEY constraint enforcement
+- Graceful duplicate detection
+- Log message confirmation
+
+**Expected Results:**
+- ✅ Only 1 event record created (not 2)
+- ✅ Only 5 notifications created (not 10)
+- ✅ Second attempt logged as "already processed (idempotency)"
+- ✅ No errors or crashes
+
+**Implementation Detail:**
+```go
+// Orchestrator checks before processing
+exists, _ := eventRepo.Exists(ctx, event.EventID)
+if exists {
+    log.Printf("Event %s already processed (idempotency), skipping", event.EventID)
+    return nil // ACK without reprocessing
+}
+```
+
+---
+
+### Test 4: Partial Failure (Per-Channel Retry)
+
+**Purpose:** Verify email failure doesn't block in-app success, retry metadata set correctly
+
+```bash
+make test-partial-failure
+```
+
+**What It Tests:**
+- Email sender simulates SMTP failure (MOCK_EMAIL_FAIL=true)
+- In-app sender succeeds normally
+- Independent status tracking per channel
+- Retry metadata (next_retry_at) set on failures
+
+**Expected Results:**
+- ✅ Email notifications: status='failed', next_retry_at SET
+- ✅ In-app notifications: status='sent', next_retry_at NULL
+- ✅ Retry metadata: retry_count=0, next_retry_at = NOW() + 1 minute
+- ✅ Failed deliveries logged in delivery_logs
+- ✅ Service restores to normal operation after test
+
+**Architecture Validated:**
+- Concurrent delivery using errgroup
+- Partial failures don't fail entire event
+- Each channel has independent retry metadata
+- Future retry worker can query failed notifications
+
+**Service Behavior:**
+```
+1. Service restarts with MOCK_EMAIL_FAIL=true
+2. Event sent to Kafka
+3. Email channels fail → status='failed', retry scheduled
+4. In-app channels succeed → status='sent'
+5. Event marked as processed (partial success acceptable)
+6. Service restores to normal (MOCK_EMAIL_FAIL=false)
+```
+
+---
+
+## Basic Test Scenarios
+
+### Scenario 1: Single Event
+
+**Purpose:** Quick end-to-end verification
+
+```bash
 make test
-
-# 3. Verify processing
-make logs | grep "ORCHESTRATOR"
+make logs
 make db-all
 ```
 
 **Expected Results:**
 - ✅ 1 event in `events` table
-- ✅ 5 notifications in `notifications` table (2 users × 2-3 channels)
+- ✅ 5 notifications in `notifications` table
 - ✅ 5 delivery logs with status='success'
-- ✅ All notifications have status='sent'
 
 ---
 
 ### Scenario 2: Multiple Events
 
-**Purpose:** Verify service processes multiple events sequentially
+**Purpose:** Verify sequential processing
 
 ```bash
-# Send 5 test events
 for i in {1..5}; do
   make test
   sleep 2
 done
-
-# Check results
 make db-all
 ```
 
@@ -228,32 +363,23 @@ make db-all
 - ✅ 5 events in database
 - ✅ 25 notifications (5 events × 5 notifications each)
 - ✅ No errors in logs
-- ✅ All delivery logs show success
 
 ---
 
 ### Scenario 3: Service Restart
 
-**Purpose:** Verify Kafka offset management and no duplicate processing
+**Purpose:** Verify Kafka offset management
 
 ```bash
-# 1. Send event
 make test
-
-# 2. Restart service
 docker-compose restart notification-service
-
-# 3. Send another event
 make test
-
-# 4. Verify no duplicates
 make db-events
 ```
 
 **Expected Results:**
-- ✅ Only 2 events in database (no duplicates)
+- ✅ Only 2 events (no duplicates due to restart)
 - ✅ Service resumes from last committed offset
-- ✅ No reprocessing of old events
 
 ---
 
@@ -395,17 +521,25 @@ docker exec -it notification-kafka kafka-consumer-groups \
 | Command | Description |
 |---------|-------------|
 | `make help` | Show all available commands |
+| **Service Management** | |
 | `make up` | Start all services (build if needed) |
 | `make down` | Stop all services |
 | `make logs` | View notification-service logs (follow mode) |
-| `make test` | Send test event to Kafka |
+| `make clean` | Stop services and remove volumes |
+| `make build` | Build Go application locally |
+| **Testing** | |
+| `make test` | Send basic test event to Kafka |
+| `make test-all` | Run comprehensive test suite (all 4 tests) |
+| `make test-critical` | Test CRITICAL severity event (priority=1) |
+| `make test-low-severity` | Test LOW severity event (priority=4) |
+| `make test-idempotency` | Test duplicate event handling |
+| `make test-partial-failure` | Test per-channel retry (email fails, in-app succeeds) |
+| **Database** | |
 | `make db-events` | View events table |
 | `make db-notifications` | View notifications table |
 | `make db-delivery` | View delivery_logs table |
 | `make db-users` | View cached users table with cache age |
 | `make db-all` | View summary of all tables |
-| `make clean` | Stop services and remove volumes |
-| `make build` | Build Go application locally |
 
 ---
 
