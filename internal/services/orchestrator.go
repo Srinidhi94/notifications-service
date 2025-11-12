@@ -7,6 +7,8 @@ import (
 	"notifications-service/internal/clients"
 	"notifications-service/internal/models"
 	"notifications-service/internal/repositories"
+	
+	"golang.org/x/sync/errgroup"
 )
 
 // Orchestrator coordinates the complete notification workflow.
@@ -39,20 +41,30 @@ func NewOrchestrator(
 }
 
 // ProcessEvent orchestrates the complete notification workflow for an event.
-// Steps:
-//  1. Validate and store event in database
-//  2. Fetch recipients from User Service (based on roles/users in event)
-//  3. For each recipient and each of their preferred channels:
-//     - Render template for that channel
-//     - Create notification record
-//     - Deliver via channel (mocked)
-//     - Log delivery attempt
+// Architecture for per-channel retry:
+//  1. Idempotency check - Skip if event already processed
+//  2. Validate and store event in database
+//  3. Fetch recipients from User Service (cache-first)
+//  4. Create ALL notification records with status='pending' (retry-ready)
+//  5. Attempt delivery concurrently using errgroup
+//  6. Each notification status updated independently (sent/failed)
+//  7. Failed notifications marked with retry metadata for future retry worker
 func (o *orchestrator) ProcessEvent(ctx context.Context, event *models.Event) error {
 	log.Printf("[ORCHESTRATOR] ═══════════════════════════════════════════")
 	log.Printf("[ORCHESTRATOR] Processing event: %s", event.EventID)
 	log.Printf("[ORCHESTRATOR] Event type: %s, Severity: %s, Org: %s", 
 		event.EventType, event.Severity, event.OrgID)
 	log.Printf("[ORCHESTRATOR] ═══════════════════════════════════════════")
+
+	// Step 0: Idempotency check - Prevent duplicate processing
+	exists, err := o.eventRepo.Exists(ctx, event.EventID)
+	if err != nil {
+		return fmt.Errorf("failed to check event existence: %w", err)
+	}
+	if exists {
+		log.Printf("[ORCHESTRATOR] ⚠ Event %s already processed (idempotency), skipping", event.EventID)
+		return nil // ACK the Kafka message without reprocessing
+	}
 
 	// Step 1: Validate event
 	if err := event.Validate(); err != nil {
@@ -65,7 +77,7 @@ func (o *orchestrator) ProcessEvent(ctx context.Context, event *models.Event) er
 	}
 	log.Printf("[ORCHESTRATOR] ✓ Step 1: Event stored in database")
 
-	// Step 3: Get recipients from User Service
+	// Step 3: Get recipients from User Service (cache-first)
 	recipients, err := o.getRecipients(ctx, event)
 	if err != nil {
 		return fmt.Errorf("failed to get recipients: %w", err)
@@ -77,31 +89,31 @@ func (o *orchestrator) ProcessEvent(ctx context.Context, event *models.Event) er
 		return nil
 	}
 
-	// Step 4: Process notifications for each recipient and each channel
-	totalNotifications := 0
-	for _, user := range recipients {
-		for _, channel := range user.NotificationPreferences.Channels {
-			totalNotifications++
-			
-			log.Printf("[ORCHESTRATOR] Processing notification %d: User=%s, Channel=%s", 
-				totalNotifications, user.Name, channel)
-			
-			// Render template for this channel
-			content, err := o.renderTemplate(ctx, event, channel)
-			if err != nil {
-				log.Printf("[ORCHESTRATOR] ✗ Failed to render template for channel %s: %v", channel, err)
-				continue
-			}
+	// Step 4: Prepare all notifications (render templates, create records)
+	notifications, err := o.prepareNotifications(ctx, event, recipients)
+	if err != nil {
+		return fmt.Errorf("failed to prepare notifications: %w", err)
+	}
+	log.Printf("[ORCHESTRATOR] ✓ Step 3: Prepared %d notifications (status='pending')", len(notifications))
 
-			// Route notification (create record, send, log)
-			if err := o.routingService.RouteNotification(ctx, event, &user, channel, content); err != nil {
-				log.Printf("[ORCHESTRATOR] ✗ Failed to route notification: %v", err)
-				continue
-			}
-		}
+	// Step 5: Deliver all notifications concurrently using errgroup
+	g, ctx := errgroup.WithContext(ctx)
+	
+	for _, notif := range notifications {
+		notif := notif // Capture loop variable for goroutine
+		g.Go(func() error {
+			// Deliver and update status independently per notification
+			return o.routingService.DeliverNotification(ctx, notif)
+		})
 	}
 
-	log.Printf("[ORCHESTRATOR] ✓ Step 3: Created and sent %d notifications", totalNotifications)
+	// Wait for all deliveries to complete (don't fail on partial errors)
+	if err := g.Wait(); err != nil {
+		log.Printf("[ORCHESTRATOR] ⚠ Some notifications failed (partial delivery): %v", err)
+		// Don't return error - partial success is acceptable
+	}
+
+	log.Printf("[ORCHESTRATOR] ✓ Step 4: Delivery attempts completed for %d notifications", len(notifications))
 	log.Printf("[ORCHESTRATOR] ═══════════════════════════════════════════")
 	log.Printf("[ORCHESTRATOR] Event %s processed successfully", event.EventID)
 	log.Printf("[ORCHESTRATOR] ═══════════════════════════════════════════")
@@ -163,4 +175,58 @@ func (o *orchestrator) renderTemplate(ctx context.Context, event *models.Event, 
 	}
 
 	return &response.RenderedContent, nil
+}
+
+// prepareNotifications creates all notification records with status='pending'.
+// This decouples notification creation from delivery, enabling per-channel retry.
+// Returns a slice of notification models ready for concurrent delivery.
+func (o *orchestrator) prepareNotifications(ctx context.Context, event *models.Event, recipients []models.User) ([]*models.Notification, error) {
+	var notifications []*models.Notification
+
+	for _, user := range recipients {
+		for _, channel := range user.NotificationPreferences.Channels {
+			// Render template for this channel
+			content, err := o.renderTemplate(ctx, event, channel)
+			if err != nil {
+				log.Printf("[ORCHESTRATOR] ✗ Failed to render template for user=%s, channel=%s: %v", user.UserID, channel, err)
+				continue // Skip this notification but don't fail entire event
+			}
+
+			// Create notification record (will be updated during delivery)
+			notification := &models.Notification{
+				EventID:   event.EventID,
+				OrgID:     event.OrgID,
+				UserID:    user.UserID,
+				Channel:   channel,
+				Priority:  o.calculatePriority(event.Severity),
+				Status:    models.StatusPending, // Ready for delivery
+				Content: map[string]interface{}{
+					"subject":    content.Subject,
+					"body":       content.Body,
+					"user_name":  user.Name,
+					"user_email": user.Email,
+				},
+			}
+
+			notifications = append(notifications, notification)
+		}
+	}
+
+	return notifications, nil
+}
+
+// calculatePriority maps event severity to numeric priority.
+func (o *orchestrator) calculatePriority(severity string) int {
+	switch severity {
+	case "CRITICAL":
+		return 1
+	case "HIGH":
+		return 2
+	case "MEDIUM":
+		return 3
+	case "LOW":
+		return 4
+	default:
+		return 3
+	}
 }

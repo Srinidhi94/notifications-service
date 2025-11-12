@@ -174,6 +174,11 @@ func createSchema(pool *pgxpool.Pool) error {
 			created_at TIMESTAMP NOT NULL DEFAULT NOW(),
 			processed_at TIMESTAMP,
 			
+			-- Retry metadata for per-channel retry support
+			retry_count INTEGER NOT NULL DEFAULT 0,
+			last_attempt_at TIMESTAMP,
+			next_retry_at TIMESTAMP,
+			
 			-- Foreign key to events
 			CONSTRAINT fk_event FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
 		);
@@ -182,6 +187,7 @@ func createSchema(pool *pgxpool.Pool) error {
 		CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
 		CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status);
 		CREATE INDEX IF NOT EXISTS idx_notifications_org_created ON notifications(org_id, created_at DESC);
+		CREATE INDEX IF NOT EXISTS idx_notifications_retry ON notifications(status, next_retry_at) WHERE status = 'failed';
 	`
 
 	if _, err := pool.Exec(ctx, notificationsTable); err != nil {

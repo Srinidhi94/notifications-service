@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"notifications-service/internal/models"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -15,6 +16,11 @@ type NotificationRepository interface {
 	UpdateStatus(ctx context.Context, notificationID string, status string) error
 	GetByEventID(ctx context.Context, eventID string) ([]*models.Notification, error)
 	GetByID(ctx context.Context, notificationID string) (*models.Notification, error)
+	
+	// Retry support methods
+	UpdateRetryInfo(ctx context.Context, notificationID string, retryCount int, lastAttemptAt, nextRetryAt *time.Time) error
+	GetFailedNotifications(ctx context.Context, limit int) ([]*models.Notification, error)
+	IncrementRetryCount(ctx context.Context, notificationID string) error
 }
 
 // notificationRepository implements NotificationRepository using PostgreSQL.
@@ -193,4 +199,114 @@ func (r *notificationRepository) GetByID(ctx context.Context, notificationID str
 	}
 
 	return &notification, nil
+}
+
+// UpdateRetryInfo updates retry-related metadata for a notification.
+// Used when marking a notification for retry after a failed delivery attempt.
+func (r *notificationRepository) UpdateRetryInfo(ctx context.Context, notificationID string, retryCount int, lastAttemptAt, nextRetryAt *time.Time) error {
+	query := `
+		UPDATE notifications
+		SET 
+			retry_count = $2,
+			last_attempt_at = $3,
+			next_retry_at = $4
+		WHERE notification_id = $1
+	`
+
+	_, err := r.db.Exec(ctx, query, notificationID, retryCount, lastAttemptAt, nextRetryAt)
+	if err != nil {
+		return fmt.Errorf("failed to update retry info: %w", err)
+	}
+
+	return nil
+}
+
+// GetFailedNotifications retrieves notifications that are eligible for retry.
+// Returns notifications with status='failed' ordered by next_retry_at (ready to retry first).
+// Future retry worker will use this method to find notifications needing retry.
+func (r *notificationRepository) GetFailedNotifications(ctx context.Context, limit int) ([]*models.Notification, error) {
+	query := `
+		SELECT 
+			notification_id,
+			event_id,
+			org_id,
+			user_id,
+			channel,
+			status,
+			priority,
+			content,
+			created_at,
+			processed_at,
+			retry_count,
+			last_attempt_at,
+			next_retry_at
+		FROM notifications
+		WHERE status = 'failed' 
+		  AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+		  AND retry_count < 3
+		ORDER BY next_retry_at ASC NULLS FIRST
+		LIMIT $1
+	`
+
+	rows, err := r.db.Query(ctx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query failed notifications: %w", err)
+	}
+	defer rows.Close()
+
+	var notifications []*models.Notification
+	for rows.Next() {
+		var notification models.Notification
+		var contentJSON []byte
+
+		err := rows.Scan(
+			&notification.NotificationID,
+			&notification.EventID,
+			&notification.OrgID,
+			&notification.UserID,
+			&notification.Channel,
+			&notification.Status,
+			&notification.Priority,
+			&contentJSON,
+			&notification.CreatedAt,
+			&notification.ProcessedAt,
+			&notification.RetryCount,
+			&notification.LastAttemptAt,
+			&notification.NextRetryAt,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan notification row: %w", err)
+		}
+
+		// Unmarshal content
+		if err := json.Unmarshal(contentJSON, &notification.Content); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal content: %w", err)
+		}
+
+		notifications = append(notifications, &notification)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating notification rows: %w", err)
+	}
+
+	return notifications, nil
+}
+
+// IncrementRetryCount atomically increments the retry counter for a notification.
+// Used when attempting a retry to track the number of attempts made.
+func (r *notificationRepository) IncrementRetryCount(ctx context.Context, notificationID string) error {
+	query := `
+		UPDATE notifications
+		SET retry_count = retry_count + 1
+		WHERE notification_id = $1
+	`
+
+	_, err := r.db.Exec(ctx, query, notificationID)
+	if err != nil {
+		return fmt.Errorf("failed to increment retry count: %w", err)
+	}
+
+	return nil
 }

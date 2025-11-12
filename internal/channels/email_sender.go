@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"notifications-service/internal/models"
+	"os"
 )
 
 // emailSender is a mock implementation of email notification delivery.
@@ -19,7 +20,22 @@ func NewEmailSender() ChannelSender {
 
 // Send delivers an email notification (mocked).
 // Logs the email details instead of actually sending.
+// Supports failure simulation via MOCK_EMAIL_FAIL=true environment variable for testing.
 func (s *emailSender) Send(ctx context.Context, recipient *models.Recipient, content *models.RenderedContent) error {
+	// Failure simulation for testing partial delivery scenarios
+	if os.Getenv("MOCK_EMAIL_FAIL") == "true" {
+		log.Println("════════════════════════════════════════════════════════")
+		log.Println("[MOCK EMAIL SENDER] Email Delivery FAILED (Simulated)")
+		log.Println("════════════════════════════════════════════════════════")
+		log.Printf("To:      %s <%s>", recipient.Name, recipient.Email)
+		log.Printf("Subject: %s", content.Subject)
+		log.Println("────────────────────────────────────────────────────────")
+		log.Println("❌ Simulated SMTP connection timeout")
+		log.Println("   (For testing: MOCK_EMAIL_FAIL=true)")
+		log.Println("════════════════════════════════════════════════════════")
+		return fmt.Errorf("SMTP connection timeout (simulated failure)")
+	}
+
 	log.Println("════════════════════════════════════════════════════════")
 	log.Println("[MOCK EMAIL SENDER] Email Delivery (Simulated)")
 	log.Println("════════════════════════════════════════════════════════")
@@ -37,7 +53,6 @@ func (s *emailSender) Send(ctx context.Context, recipient *models.Recipient, con
 	log.Println("   (In production, this would call email provider API)")
 	log.Println("════════════════════════════════════════════════════════")
 	
-	// In MVP, always succeed
 	return nil
 }
 

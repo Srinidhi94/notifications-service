@@ -15,6 +15,11 @@ type Notification struct {
 	Content        map[string]interface{} `json:"content"`         // Rendered notification content
 	CreatedAt      time.Time              `json:"created_at"`      // Creation timestamp
 	ProcessedAt    *time.Time             `json:"processed_at"`    // Processing completion timestamp (nullable)
+	
+	// Retry metadata for failed deliveries
+	RetryCount     int        `json:"retry_count"`      // Number of retry attempts made (0 = first attempt)
+	LastAttemptAt  *time.Time `json:"last_attempt_at"`  // Timestamp of most recent delivery attempt
+	NextRetryAt    *time.Time `json:"next_retry_at"`    // Scheduled time for next retry (exponential backoff)
 }
 
 // Channel types supported by the notification system.

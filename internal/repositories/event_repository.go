@@ -14,6 +14,7 @@ type EventRepository interface {
 	Create(ctx context.Context, event *models.Event) error
 	GetByID(ctx context.Context, eventID string) (*models.Event, error)
 	GetByOrgID(ctx context.Context, orgID string, limit int) ([]*models.Event, error)
+	Exists(ctx context.Context, eventID string) (bool, error)
 }
 
 // eventRepository implements EventRepository using PostgreSQL.
@@ -216,4 +217,18 @@ func (r *eventRepository) GetByOrgID(ctx context.Context, orgID string, limit in
 	}
 
 	return events, nil
+}
+
+// Exists checks if an event with the given ID already exists in the database.
+// Used for idempotency checking to prevent duplicate event processing.
+func (r *eventRepository) Exists(ctx context.Context, eventID string) (bool, error) {
+	query := `SELECT EXISTS(SELECT 1 FROM events WHERE event_id = $1)`
+	
+	var exists bool
+	err := r.db.QueryRow(ctx, query, eventID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("failed to check event existence: %w", err)
+	}
+	
+	return exists, nil
 }
