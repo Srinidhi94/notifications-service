@@ -142,9 +142,9 @@ The Notification Service acts as a centralized notification hub that:
 - Queues for delivery
 
 **Channel Senders** (Interface-based)
-- Email Sender: Delivers via SMTP/SES
-- SMS Sender: Delivers via Twilio/SNS
-- In-App Sender: Stores in database + pushes via WebSocket
+- Email Sender: Delivers via SMTP/SES (mocked in MVP)
+- SMS Sender: Delivers via Twilio/SNS (mocked in MVP)
+- In-App Sender: Stores in database + pushes via WebSocket (mocked in MVP)
 
 **Repositories**
 - Event Repository: Immutable event storage
@@ -166,15 +166,17 @@ The Notification Service acts as a centralized notification hub that:
 - Supports both role-based and user-specific targeting
 
 ### 6.3 Severity Levels
-- **CRITICAL**: Immediate delivery, all channels, bypasses user preferences
-- **HIGH**: Fast delivery, respects minimal preferences
-- **MEDIUM**: Standard delivery, full preference respect
-- **LOW**: Digest-eligible, full preference respect
+- **CRITICAL**: Immediate delivery, highest priority (MVP respects user preferences)
+- **HIGH**: Fast delivery, high priority
+- **MEDIUM**: Standard delivery, medium priority
+- **LOW**: Standard delivery, low priority
+
+*Note: Preference bypassing for CRITICAL alerts is a planned future enhancement.*
 
 ### 6.4 User Preferences
 - Channel selection: Array format `["email", "in-app"]`
 - Managed in User Service
-- Notification Service respects preferences (except CRITICAL)
+- Notification Service respects all user preferences in MVP
 
 ### 6.5 Template Ownership
 - Each service team owns their templates
@@ -319,11 +321,11 @@ The following features are excluded from MVP but planned for future phases:
 ## 11. Assumptions & Constraints
 
 ### Assumptions
-- User Service API is available and returns user data reliably
-- Template Service API is available and renders templates correctly
+- User Service API is available and returns user data reliably (mocked in MVP)
+- Template Service API is available and renders templates correctly (mocked in MVP)
 - Kafka cluster is stable and highly available
 - PostgreSQL is sufficient for MVP scale (< 1M notifications/day)
-- Email/SMS providers (SMTP/Twilio) have high deliverability
+- Channel delivery providers will be integrated post-MVP (SMTP/SES for email, Twilio/SNS for SMS)
 
 ### Constraints
 - Infrastructure: Docker Compose for MVP, Kubernetes for production
@@ -357,5 +359,4 @@ The following features are excluded from MVP but planned for future phases:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0 | Jan 2024 | Srinidhi Rao | Initial MVP specification |
-
+| 1.0 | Nov 2025 | Engineering Team | Initial MVP specification |

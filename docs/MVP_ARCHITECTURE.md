@@ -254,11 +254,11 @@ services:
   notification-service:
     build: .
     depends_on: [postgres, kafka]
-    ports: ["8080:8080"]
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/notifications
       KAFKA_BROKERS: kafka:9092
-      MOCK_MODE: "true"
+      KAFKA_TOPIC: notification-events
+      KAFKA_GROUP_ID: notification-consumer-group
 ```
 
 ---
@@ -267,55 +267,48 @@ services:
 
 **Start services:**
 ```bash
-docker-compose up
+make up
 ```
 
 **Send test event:**
 ```bash
-echo '{
-  "event_id": "evt-test-123",
-  "event_type": "security.test_alert",
-  "org_id": "org-test",
-  "severity": "HIGH",
-  "template_id": "tmpl-test",
-  "notify": {"roles": ["admin"]},
-  "template_data": {"message": "Test alert"},
-  "timestamp": "2024-01-15T10:00:00Z",
-  "source_service": "test"
-}' | docker exec -i notification-kafka kafka-console-producer \
-  --broker-list localhost:9092 \
-  --topic notification-events
+make test
 ```
 
 **Verify logs:**
 ```bash
-docker-compose logs -f notification-service | grep MOCK
+make logs
 ```
 
 **Verify database:**
 ```bash
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT * FROM events;"
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT * FROM notifications;"
+make db-events
+make db-notifications
+make db-delivery
+make db-all
 ```
+
+See [TESTING.md](TESTING.md) for comprehensive testing guide.
 
 ---
 
 ## 9. File Structure
 
 ```
-notification-service/
-├── cmd/server/main.go           # Entry point, DI wiring
+notifications-service/
+├── main.go                      # Entry point, DI wiring, schema
 ├── internal/
 │   ├── config/config.go
 │   ├── models/
 │   │   ├── event.go
 │   │   ├── notification.go
-│   │   └── user.go
+│   │   ├── user.go
+│   │   ├── template.go
+│   │   ├── delivery.go
+│   │   └── errors.go
 │   ├── clients/                 # Mock external services
-│   │   ├── user_service.go
-│   │   └── template_service.go
+│   │   ├── user_service_client.go
+│   │   └── template_service_client.go
 │   ├── kafka/consumer.go
 │   ├── repositories/
 │   │   ├── event_repository.go
@@ -325,13 +318,21 @@ notification-service/
 │   │   ├── orchestrator.go
 │   │   └── routing_service.go
 │   └── channels/                # Mock senders
-│       ├── channel.go           # Interface
+│       ├── channel.go           # Interface + registry
 │       ├── email_sender.go      # Mock
 │       ├── sms_sender.go        # Mock
 │       └── inapp_sender.go      # Mock
+├── docs/
+│   ├── PRD.md
+│   ├── MVP_ARCHITECTURE.md
+│   ├── TESTING.md
+│   └── FUTURE_ENHANCEMENTS.md
+├── tests/
+│   ├── test-kafka.sh
+│   ├── test-event.json
+│   └── full-test.sh
 ├── docker-compose.yml
 ├── Dockerfile
-├── init.sql                     # DB schema
 ├── Makefile
 └── README.md
 ```
@@ -352,19 +353,12 @@ notification-service/
 
 ## 11. Future Enhancements
 
-**Post-MVP:**
-- Replace mocked clients with real HTTP calls
-- Implement actual SMTP/Twilio/WebSocket
-- Add retry logic with exponential backoff
-- Implement dead letter queue
-- Add monitoring and metrics
-- Build user preference management UI
-- Add rate limiting per org
-- Implement digest notifications
-
-**Production Readiness:**
-- Load testing (1000 events/sec)
-- Circuit breakers for external calls
-- Multi-region deployment
-- Kubernetes manifests
-- Comprehensive monitoring dashboards
+See [FUTURE_ENHANCEMENTS.md](FUTURE_ENHANCEMENTS.md) for detailed production roadmap including:
+- Async worker pattern with retry logic
+- Real channel integrations (SendGrid, Twilio, WebSocket)
+- Circuit breakers and rate limiting
+- Caching strategy with Redis
+- Monitoring and metrics (Prometheus/Grafana)
+- Security enhancements (encryption, PII masking)
+- Performance optimizations
+- Timeline and cost estimates

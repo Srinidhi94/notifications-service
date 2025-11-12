@@ -1,312 +1,462 @@
-# WideField Notification Service - MVP
+# Notification Service
 
-A scalable, event-driven notification service built with Go, Kafka, and PostgreSQL for the WideField IAM Monitoring Platform.
+## Overview
 
-## 🎯 Overview
+Event-driven notification service for the WideField IAM Monitoring Platform. Consumes security events from Kafka, determines recipients based on roles and preferences, renders channel-specific templates, and delivers notifications across multiple channels (email, SMS, in-app).
 
-The Notification Service MVP demonstrates a complete end-to-end notification workflow:
-- **Consumes events** from Kafka (from Rules Engine, User Service, etc.)
-- **Determines recipients** based on roles and user preferences (mocked User Service API)
-- **Renders templates** for different channels (mocked Template Service API)
-- **Delivers notifications** via email, SMS, and in-app channels (mocked senders)
-- **Maintains complete audit trail** in PostgreSQL database
+**Architecture:** Kafka consumer-based microservice with PostgreSQL persistence  
+**Status:** MVP - Production-ready foundation
 
-## 📋 Architecture
+---
 
-### System Design
+## System Architecture
+
 ```
-External Services (Mocked)        Notification Service (We Build)
-┌───────────────────┐            ┌──────────────────────────────┐
-│ User Service API  │◄──────────│ Orchestrator                 │
-│ Template Svc API  │◄──────────│   ├─ User Client (mocked)   │
-│ Rules Engine      │──Kafka───▶│   ├─ Template Client (mock) │
-└───────────────────┘            │   └─ Routing Service        │
-                                  │      └─ Channels (mocked)   │
-                                  │                              │
-                                  │ PostgreSQL (3 tables)        │
-                                  └──────────────────────────────┘
+External Services (Mocked)           Notification Service
+┌──────────────────────┐            ┌─────────────────────────────────┐
+│                      │            │                                  │
+│  User Service API    │◄───────────│  Orchestrator                   │
+│  (User data, prefs)  │  HTTP GET  │  ├─ Validates events            │
+│                      │            │  ├─ Fetches recipients          │
+│  Template Svc API    │◄───────────│  ├─ Renders templates           │
+│  (Content rendering) │  HTTP POST │  └─ Routes notifications        │
+│                      │            │                                  │
+│  Rules Engine        │            │  Routing Service                │
+│  (Event producer)    │──Kafka────▶│  ├─ Email Sender (mocked)       │
+│                      │            │  ├─ SMS Sender (mocked)         │
+└──────────────────────┘            │  └─ In-App Sender (mocked)      │
+                                     │                                  │
+                                     │  PostgreSQL                     │
+                                     │  ├─ events (audit log)          │
+                                     │  ├─ notifications (per user)    │
+                                     │  └─ delivery_logs (attempts)    │
+                                     └─────────────────────────────────┘
 ```
 
-### Key Components
+---
 
-1. **Event Consumer**: Reads from Kafka topic `notification-events`
-2. **Orchestrator**: Coordinates the notification workflow
-3. **Mock Clients**: Simulate external User Service and Template Service APIs
-4. **Channel Senders**: Interface-based delivery (Email, SMS, In-App) - all mocked
-5. **Repositories**: Database access layer for events, notifications, delivery logs
+## Key Features
 
-### Database Schema
+### Event-Driven Processing
+- Consumes events from Kafka topic `notification-events`
+- Validates event schema and severity levels
+- Immutable audit trail of all events
 
-**3 Tables:**
-- `events` - Immutable audit log of all incoming events
-- `notifications` - One record per (user, channel) combination
-- `delivery_logs` - Tracks all delivery attempts with status
+### Intelligent Routing
+- Role-based recipient targeting (`notify.roles`)
+- User-specific targeting (`notify.users`)
+- Channel preferences per user (email, SMS, in-app)
 
-## 🚀 Quick Start
+### Multi-Channel Delivery
+- **Email:** SMTP-based delivery (mocked in MVP)
+- **SMS:** Twilio/SNS integration (mocked in MVP)
+- **In-App:** WebSocket push (mocked in MVP)
+
+### Observability
+- Comprehensive structured logging
+- Complete delivery audit trail
+- Status tracking per notification
+
+### Extensibility
+- Interface-based channel design (easy to add Slack, Teams, PagerDuty)
+- Template ownership by service teams
+- Severity-based priority routing
+
+---
+
+## Quick Start
 
 ### Prerequisites
 - Docker & Docker Compose
-- Go 1.21+ (for local development)
+- `jq` (for test scripts)
 
-### 1. Start All Services
+### Start Services
+
 ```bash
-docker-compose up --build
+make up
 ```
 
 This starts:
 - PostgreSQL (port 5432)
 - Zookeeper (port 2181)
 - Kafka (port 9092)
-- Notification Service (no exposed port - Kafka consumer only)
+- Notification Service (Kafka consumer)
 
-### 2. Send a Test Event
+### Send Test Event
+
 ```bash
-chmod +x test-kafka.sh
-./test-kafka.sh
+make test
 ```
 
-### 3. View Logs
+### View Logs
+
 ```bash
-docker-compose logs -f notification-service
+make logs
 ```
 
-You should see:
-```
-[KAFKA CONSUMER] Received message...
-[ORCHESTRATOR] Processing event: evt-...
-[ORCHESTRATOR] Found 2 recipients
-[MOCK EMAIL] To: admin@customer.com...
-[MOCK IN-APP] User: admin-001...
-[ROUTING] ✓ Delivery logged as successful
-```
+### Verify Database
 
-### 4. Verify Database
 ```bash
-# Check events
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT event_id, event_type, severity FROM events;"
-
-# Check notifications
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT notification_id, user_id, channel, status FROM notifications;"
-
-# Check delivery logs
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT message FROM delivery_logs;"
+make db-all
 ```
 
-## 📝 Event Schema
+See [TESTING.md](docs/TESTING.md) for detailed testing guide.
 
-Send events to Kafka topic: `notification-events`
+---
+
+## Kafka Event Schema
+
+**Topic:** `notification-events`
 
 ```json
 {
-  "event_id": "evt-unique-id",
+  "event_id": "evt-unique-uuid",
   "event_type": "security.session_hijacked",
   "org_id": "org-123",
   "severity": "CRITICAL",
-  "template_id": "tmpl-session-hijack",
+  "template_id": "tmpl-session-hijack-001",
   "notify": {
     "roles": ["admin", "security_officer"],
     "users": ["user-specific-id"]
   },
   "template_data": {
     "user_name": "John Doe",
-    "detected_ip": "192.168.1.100"
+    "detected_ip": "192.168.1.100",
+    "session_id": "sess-xyz789"
   },
   "timestamp": "2024-01-15T10:30:25Z",
   "source_service": "rules_engine"
 }
 ```
 
-**Severity Levels:**
-- `CRITICAL` - Immediate attention (session hijacked, OAuth token stolen)
-- `HIGH` - Important security events (multiple failed logins)
-- `MEDIUM` - Standard notifications (user added to group)
-- `LOW` - Informational (profile updated)
+### Severity Levels
 
-## 🔧 Development
-
-### Local Build
-```bash
-go build -o bin/notifications-service .
-```
-
-### Run Locally (requires Postgres + Kafka running)
-```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/notifications?sslmode=disable"
-export KAFKA_BROKERS="localhost:9092"
-export KAFKA_TOPIC="notification-events"
-export KAFKA_GROUP_ID="notification-consumer-group"
-
-./bin/notifications-service
-```
-
-### Project Structure
-```
-notifications-service/
-├── internal/
-│   ├── channels/           # Channel senders (email, SMS, in-app)
-│   ├── clients/            # Mock external service clients
-│   ├── config/             # Configuration management
-│   ├── kafka/              # Kafka consumer
-│   ├── models/             # Data models
-│   ├── repositories/       # Database access layer
-│   └── services/           # Business logic (orchestrator, routing)
-├── docs/                   # Documentation (PRD, Architecture)
-├── docker-compose.yml      # Docker orchestration
-├── Dockerfile              # Container image
-├── test-event.json         # Sample test event
-├── test-kafka.sh           # Test script
-└── main.go                 # Application entry point
-```
-
-## 🎨 Key Features
-
-### Mock Mode (MVP)
-All external dependencies are mocked:
-- ✅ **User Service**: Returns hardcoded users (2-3 admins with different preferences)
-- ✅ **Template Service**: Generates mock templates based on channel
-- ✅ **Email Sender**: Logs email details instead of sending via SMTP
-- ✅ **SMS Sender**: Logs SMS details instead of sending via Twilio
-- ✅ **In-App Sender**: Logs notification details instead of WebSocket push
-
-### Extensibility
-- **Channel Interface**: Easy to add new channels (Slack, Teams, PagerDuty)
-- **User Preferences**: Array-based `channels: ["email", "in-app"]` - no schema changes
-- **Template Ownership**: Each service team manages their own templates
-- **Severity Routing**: Different behavior based on event severity
-
-### Observability
-- **Comprehensive Logging**: Every step logged with clear prefixes
-- **Database Audit Trail**: Complete history of events, notifications, and deliveries
-- **Status Tracking**: Can query notification status and delivery attempts
-
-## 📚 Documentation
-
-- **[PRD](docs/PRD.md)** - Product Requirements Document
-- **[MVP Architecture](docs/MVP_ARCHITECTURE.md)** - Detailed technical specification
-- **[TESTING](TESTING.md)** - Testing guide
-
-## 🔄 Data Flow Example
-
-```
-1. Rules Engine detects session hijacking
-   ↓
-2. Publishes event to Kafka (notification-events topic)
-   ↓
-3. Notification Service consumes event
-   ↓
-4. Orchestrator:
-   ├─ Calls User Service API → Gets 2 admins
-   ├─ Calls Template Service API → Renders email + in-app templates
-   └─ Creates 4 notifications (2 users × 2 channels)
-   ↓
-5. Routing Service:
-   ├─ Sends via Email Sender (mocked)
-   ├─ Sends via In-App Sender (mocked)
-   └─ Logs all delivery attempts
-   ↓
-6. Database updated:
-   ├─ 1 event record
-   ├─ 4 notification records
-   └─ 4 delivery_log records
-```
-
-## 🧪 Testing
-
-### Manual Test
-```bash
-# 1. Start services
-docker-compose up
-
-# 2. Send test event
-./test-kafka.sh
-
-# 3. View logs
-docker-compose logs -f notification-service
-
-# 4. Check database
-docker exec -it notification-postgres psql -U postgres -d notifications \
-  -c "SELECT COUNT(*) FROM notifications;"
-```
-
-### Expected Output
-- Kafka consumer logs show event received
-- Orchestrator logs show 2-3 users found
-- Mock channel logs show simulated delivery
-- Database shows all records created
-
-## 🛠️ Configuration
-
-Environment variables:
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DATABASE_URL` | postgres://... | PostgreSQL connection string |
-| `KAFKA_BROKERS` | localhost:9092 | Kafka broker addresses |
-| `KAFKA_TOPIC` | notification-events | Topic to consume from |
-| `KAFKA_GROUP_ID` | notification-consumer-group | Consumer group ID |
-
-## 🚧 Production TODO
-
-To make this production-ready:
-
-1. **Replace Mock Clients**: Implement actual HTTP clients for User/Template services
-2. **Real Channel Delivery**: 
-   - Email: AWS SES, SendGrid, or SMTP
-   - SMS: Twilio, AWS SNS
-   - In-App: WebSocket server + database storage
-3. **Retry Logic**: Exponential backoff for failed deliveries
-4. **Dead Letter Queue**: Handle repeatedly failed notifications
-5. **Monitoring**: Prometheus metrics, health checks
-6. **Rate Limiting**: Per-org limits to prevent abuse
-7. **Circuit Breakers**: Protect against cascade failures
-8. **Digest Notifications**: Batch low-priority notifications
-
-## 📊 Metrics
-
-The service processes:
-- Events from Kafka (validated and stored)
-- Notifications per event (based on recipients × channels)
-- Delivery attempts per notification
-
-Example: 1 event → 3 recipients → 2 channels each → 6 notifications → 6 delivery logs
-
-## 🐛 Troubleshooting
-
-**Service won't start:**
-```bash
-# Check if ports are in use
-lsof -i :5432  # PostgreSQL
-lsof -i :9092  # Kafka
-
-# View all logs
-docker-compose logs
-```
-
-**No notifications created:**
-- Check Kafka topic name matches (notification-events)
-- Verify event JSON schema is correct
-- Check database connection
-
-**Database connection failed:**
-```bash
-# Verify Postgres is running
-docker ps | grep postgres
-
-# Test connection
-docker exec -it notification-postgres psql -U postgres -d notifications -c "SELECT 1;"
-```
-
-## 📄 License
-
-Internal WideField project.
-
-## 👥 Team
-
-Built for WideField Solutions IAM Monitoring Platform.
+| Level | Use Case | Priority | Examples |
+|-------|----------|----------|----------|
+| `CRITICAL` | Immediate attention required | 1 | Session hijacking, OAuth token theft |
+| `HIGH` | Important security events | 2 | Multiple failed logins, suspicious activity |
+| `MEDIUM` | Standard notifications | 3 | User added to group, role changes |
+| `LOW` | Informational updates | 4 | Profile updated, routine changes |
 
 ---
 
-**Status:** ✅ MVP Complete - Ready for Testing
+## Database Schema
+
+### `events` Table
+Immutable audit log of all incoming events.
+
+```sql
+event_id        VARCHAR(100) PRIMARY KEY
+event_type      VARCHAR(100)
+org_id          VARCHAR(100)
+severity        VARCHAR(20) CHECK (severity IN ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW'))
+template_id     VARCHAR(50)
+payload         JSONB
+created_at      TIMESTAMP
+```
+
+### `notifications` Table
+One record per user per channel.
+
+```sql
+notification_id VARCHAR(100) PRIMARY KEY
+event_id        VARCHAR(100) FOREIGN KEY
+org_id          VARCHAR(100)
+user_id         VARCHAR(100)
+channel         VARCHAR(20) CHECK (channel IN ('email', 'sms', 'in-app'))
+status          VARCHAR(20) CHECK (status IN ('pending', 'sent', 'failed'))
+priority        INT
+content         JSONB
+created_at      TIMESTAMP
+```
+
+### `delivery_logs` Table
+Tracks all delivery attempts and outcomes.
+
+```sql
+log_id          VARCHAR(100) PRIMARY KEY
+notification_id VARCHAR(100) FOREIGN KEY
+attempt_number  INT
+status          VARCHAR(20) CHECK (status IN ('success', 'failure'))
+message         TEXT
+attempted_at    TIMESTAMP
+```
+
+---
+
+## Project Structure
+
+```
+notifications-service/
+├── internal/
+│   ├── channels/          # Channel senders (email, SMS, in-app)
+│   │   ├── channel.go     # Interface definition + registry
+│   │   ├── email_sender.go
+│   │   ├── sms_sender.go
+│   │   └── inapp_sender.go
+│   ├── clients/           # External service clients (mocked)
+│   │   ├── user_service_client.go
+│   │   └── template_service_client.go
+│   ├── config/            # Configuration management
+│   │   └── config.go
+│   ├── kafka/             # Kafka consumer
+│   │   └── consumer.go
+│   ├── models/            # Domain models
+│   │   ├── event.go
+│   │   ├── notification.go
+│   │   ├── user.go
+│   │   ├── template.go
+│   │   └── delivery.go
+│   ├── repositories/      # Data access layer
+│   │   ├── event_repository.go
+│   │   ├── notification_repository.go
+│   │   └── delivery_log_repository.go
+│   └── services/          # Business logic
+│       ├── orchestrator.go    # Main workflow coordinator
+│       └── routing_service.go # Notification delivery
+├── docs/                  # Architecture documentation
+│   ├── PRD.md
+│   ├── MVP_ARCHITECTURE.md
+│   └── FUTURE_ENHANCEMENTS.md
+├── tests/                 # Test scripts and data
+│   ├── test-kafka.sh      # Send test events
+│   ├── test-event.json    # Sample event payload
+│   └── full-test.sh       # End-to-end test suite
+├── docker-compose.yml     # Infrastructure definition
+├── Dockerfile             # Multi-stage container build
+├── Makefile               # Development commands
+├── main.go                # Application entry point
+├── TESTING.md             # Testing guide
+└── README.md              # This file
+```
+
+---
+
+## Configuration
+
+Environment variables (set in `docker-compose.yml`):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | postgres://postgres:postgres@postgres:5432/notifications | PostgreSQL connection string |
+| `KAFKA_BROKERS` | kafka:9092 | Kafka broker addresses (comma-separated) |
+| `KAFKA_TOPIC` | notification-events | Topic to consume from |
+| `KAFKA_GROUP_ID` | notification-consumer-group | Consumer group ID |
+
+---
+
+## Development
+
+### Local Build
+
+```bash
+make build
+```
+
+Builds binary to `bin/notifications-service`.
+
+### Run Tests
+
+```bash
+# End-to-end test
+make up
+make test
+make db-all
+
+# Clean environment
+make clean
+```
+
+### View Logs
+
+```bash
+# Follow service logs
+make logs
+
+# All services
+docker-compose logs -f
+```
+
+### Database Access
+
+```bash
+# Events table
+make db-events
+
+# Notifications table
+make db-notifications
+
+# Delivery logs
+make db-delivery
+
+# Summary
+make db-all
+```
+
+---
+
+## Data Flow Example
+
+```
+1. Rules Engine detects session hijacking
+   │
+   ├─ Creates event with severity=CRITICAL
+   └─ Publishes to Kafka topic: notification-events
+
+2. Notification Service consumes event
+   │
+   ├─ Validates schema
+   ├─ Stores in events table (immutable audit)
+   └─ Passes to Orchestrator
+
+3. Orchestrator processes event
+   │
+   ├─ Calls User Service API
+   │  └─ Returns: 2 admins (Alice, Bob)
+   │
+   ├─ Calls Template Service API
+   │  ├─ Renders email template
+   │  ├─ Renders SMS template
+   │  └─ Renders in-app template
+   │
+   └─ Creates notifications:
+      ├─ Alice: email, in-app
+      └─ Bob: email, sms, in-app
+      (5 total notifications)
+
+4. Routing Service delivers notifications
+   │
+   ├─ Email Sender: 2 emails sent
+   ├─ SMS Sender: 1 SMS sent
+   ├─ In-App Sender: 2 in-app notifications
+   │
+   └─ Logs all delivery attempts
+
+5. Database updated
+   │
+   ├─ events: 1 row
+   ├─ notifications: 5 rows (all status='sent')
+   └─ delivery_logs: 5 rows (all status='success')
+```
+
+---
+
+## Mock Components (MVP)
+
+All external dependencies are mocked for MVP demonstration:
+
+### User Service Client
+- Returns 2-3 hardcoded admin users
+- Simulates role-based filtering
+- Provides channel preferences per user
+
+### Template Service Client
+- Generates mock content based on channel type
+- Simulates variable substitution
+- Returns channel-specific formats (subject/body for email, text for SMS)
+
+### Channel Senders
+- **Email:** Logs delivery details (no actual SMTP)
+- **SMS:** Logs message with character count (no Twilio)
+- **In-App:** Logs notification payload (no WebSocket)
+
+All mocks include realistic logging to demonstrate production flow.
+
+---
+
+## Makefile Commands
+
+| Command | Description |
+|---------|-------------|
+| `make help` | Show all available commands |
+| `make up` | Start all services (builds if needed) |
+| `make down` | Stop all services |
+| `make logs` | Stream notification-service logs |
+| `make test` | Send test event to Kafka |
+| `make db-events` | View events table (latest 10) |
+| `make db-notifications` | View notifications table (latest 20) |
+| `make db-delivery` | View delivery logs (latest 20) |
+| `make db-all` | View summary of all tables |
+| `make clean` | Stop services and remove volumes |
+| `make build` | Build Go binary locally |
+
+---
+
+## Documentation
+
+- **[docs/TESTING.md](docs/TESTING.md)** - Complete testing guide
+- **[docs/PRD.md](docs/PRD.md)** - Product requirements and system context
+- **[docs/MVP_ARCHITECTURE.md](docs/MVP_ARCHITECTURE.md)** - Technical specification
+- **[docs/FUTURE_ENHANCEMENTS.md](docs/FUTURE_ENHANCEMENTS.md)** - Production roadmap
+
+---
+
+## Production Considerations
+
+This MVP provides a solid foundation. For production deployment, see [docs/FUTURE_ENHANCEMENTS.md](docs/FUTURE_ENHANCEMENTS.md) for:
+
+- Async worker pattern with retry logic
+- Real channel integrations (SMTP, Twilio, WebSocket)
+- Circuit breakers and rate limiting
+- Monitoring and metrics
+- Performance optimizations
+- Security enhancements
+
+---
+
+## Troubleshooting
+
+### Services Won't Start
+
+```bash
+# Check Docker
+docker ps
+
+# View logs
+docker-compose logs
+
+# Clean restart
+make clean && make up
+```
+
+### Events Not Processing
+
+```bash
+# Check Kafka
+docker exec -it notification-kafka kafka-topics \
+  --bootstrap-server kafka:9092 --list
+
+# Check consumer group
+docker exec -it notification-kafka kafka-consumer-groups \
+  --bootstrap-server kafka:9092 \
+  --describe \
+  --group notification-consumer-group
+
+# View service logs
+make logs
+```
+
+### Database Issues
+
+```bash
+# Check PostgreSQL
+docker exec -it notifications-postgres pg_isready -U postgres
+
+# View tables
+docker exec -it notifications-postgres psql -U postgres -d notifications \
+  -c "\dt"
+
+# Check schema
+docker exec -it notifications-postgres psql -U postgres -d notifications \
+  -c "\d events"
+```
+
+---
+
+## License
+
+Internal WideField Solutions project.
+
+---
+
+**Status:** ✅ MVP Complete - Production Foundation Ready
