@@ -1,0 +1,25 @@
+{
+  "event_id": "evt-550e8400-e29b-41d4-a716-446655440000",
+  "event_type": "security.session_hijacked",
+  "org_id": "default",
+  "severity": "CRITICAL",
+  "template_id": "tmpl-session-hijack-001",
+  "notify": {
+    "roles": ["admin", "security_officer"],
+    "users": []
+  },
+  "template_data": {
+    "user_name": "John Doe",
+    "detected_ip": "192.168.1.100",
+    "original_ip": "10.0.0.50",
+    "session_id": "sess-xyz789",
+    "detection_time": "2024-01-15T10:30:25Z",
+    "detection_confidence": 0.95
+  },
+  "timestamp": "2024-01-15T10:30:25Z",
+  "source_service": "rules_engine",
+  "metadata": {
+    "alert_id": "alert-12345",
+    "rule_id": "rule-hijack-001"
+  }
+}
