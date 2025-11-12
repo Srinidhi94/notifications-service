@@ -1,4 +1,4 @@
-.PHONY: help up down logs test db-events db-notifications db-delivery clean build
+.PHONY: help up down logs test db-events db-notifications db-delivery db-users db-all clean build
 
 # Default target - show help
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make db-events         - View events table"
 	@echo "  make db-notifications  - View notifications table"
 	@echo "  make db-delivery       - View delivery_logs table"
+	@echo "  make db-users          - View cached users table"
 	@echo "  make db-all            - View all tables"
 	@echo ""
 	@echo "🛠️  Maintenance:"
@@ -82,6 +83,13 @@ db-delivery:
 	@docker exec -it notifications-postgres psql -U postgres -d notifications -c \
 		"SELECT log_id, attempt_number, status, LEFT(message, 80) as message, attempted_at FROM delivery_logs ORDER BY attempted_at DESC LIMIT 20;"
 
+# View cached users table
+db-users:
+	@echo "Cached Users (with freshness):"
+	@echo "════════════════════════════════════════════════════════"
+	@docker exec -it notifications-postgres psql -U postgres -d notifications -c \
+		"SELECT user_id, LEFT(email, 30) as email, name, roles, notification_channels as channels, AGE(NOW(), last_synced_at) as cache_age FROM users ORDER BY last_synced_at DESC LIMIT 20;"
+
 # View all tables summary
 db-all:
 	@echo "Database Summary:"
@@ -98,6 +106,10 @@ db-all:
 	@echo "Delivery Logs:"
 	@docker exec -it notifications-postgres psql -U postgres -d notifications -c \
 		"SELECT status, COUNT(*) as count FROM delivery_logs GROUP BY status;"
+	@echo ""
+	@echo "Cached Users:"
+	@docker exec -it notifications-postgres psql -U postgres -d notifications -c \
+		"SELECT COUNT(*) as total_users, COUNT(*) FILTER (WHERE last_synced_at > NOW() - INTERVAL '5 minutes') as fresh_users, COUNT(*) FILTER (WHERE last_synced_at <= NOW() - INTERVAL '5 minutes') as stale_users FROM users WHERE is_active = true;"
 
 # Stop all services and remove volumes (clean slate)
 clean:

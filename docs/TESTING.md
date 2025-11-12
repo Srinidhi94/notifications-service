@@ -155,7 +155,31 @@ make db-notifications
 
 # Delivery logs (tracks attempts)
 make db-delivery
+
+# Cached users (verifies cache behavior)
+make db-users
 ```
+
+**Verify Cache Behavior:**
+
+The first time you run `make test`, you'll see cache MISS logs:
+```
+[USER CACHE] MISS: No cached users found for roles [admin security_officer] in org default
+[MOCK USER SERVICE] GET /orgs/default/users?roles=[admin security_officer]
+[USER CACHE] Refreshed cache with 2 users from API
+```
+
+Immediately run `make test` again - you'll see cache HIT logs:
+```
+[USER CACHE] HIT: Found 2 users for roles [admin security_officer] in org default (cached)
+```
+
+Check cached users:
+```bash
+make db-users
+```
+
+Expected: Shows 2 users with `cache_age` < 1 minute.
 
 ---
 
@@ -378,6 +402,7 @@ docker exec -it notification-kafka kafka-consumer-groups \
 | `make db-events` | View events table |
 | `make db-notifications` | View notifications table |
 | `make db-delivery` | View delivery_logs table |
+| `make db-users` | View cached users table with cache age |
 | `make db-all` | View summary of all tables |
 | `make clean` | Stop services and remove volumes |
 | `make build` | Build Go application locally |
@@ -456,6 +481,16 @@ After running `make test` once:
  21c8fdea-eabb-4b78-a39a-0a20666ea69e |              1 | success | [MOCK] SMS sent to Bob Security (+1-555-0101)
  cdd52f57-3f84-4f2b-8aae-01231232884b |              1 | success | [MOCK] In-app notification created for Bob...
 ```
+
+### Users Table (Cache)
+```
+    user_id     |            email             |      name      |           roles            |        channels         |   cache_age
+----------------+------------------------------+----------------+----------------------------+-------------------------+---------------
+ user-admin-001 | admin@widefield-customer.com | Alice Admin    | {admin,security_officer}   | {email,in-app}          | 00:00:05.123
+ user-admin-002 | bob.security@widefield-cust... | Bob Security | {admin,security_officer}   | {email,sms,in-app}      | 00:00:05.123
+```
+
+**Note:** Cache age shows how long ago the data was fetched from User Service. Fresh cache (< 5 minutes) prevents unnecessary API calls.
 
 ---
 

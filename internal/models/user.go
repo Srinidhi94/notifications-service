@@ -1,14 +1,18 @@
 package models
 
+import "time"
+
 // User represents a user entity from the User Service.
 // This structure matches the response from User Service API.
 type User struct {
 	UserID                  string                  `json:"user_id"`
+	OrgID                   string                  `json:"org_id"` // Organization identifier (added for caching)
 	Email                   string                  `json:"email"`
 	Phone                   string                  `json:"phone"`
 	Name                    string                  `json:"name"`
 	Roles                   []string                `json:"roles"`
 	NotificationPreferences NotificationPreferences `json:"notification_preferences"`
+	LastSyncedAt            time.Time               `json:"-"` // Cache freshness timestamp (internal only)
 }
 
 // NotificationPreferences defines a user's notification delivery preferences.

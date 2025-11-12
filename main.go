@@ -51,9 +51,11 @@ func main() {
 	eventRepo := repositories.NewEventRepository(dbPool)
 	notificationRepo := repositories.NewNotificationRepository(dbPool)
 	deliveryLogRepo := repositories.NewDeliveryLogRepository(dbPool)
+	userRepo := repositories.NewUserRepository(dbPool)
 
 	// Mock clients for external services
-	userClient := clients.NewMockUserServiceClient()
+	mockUserClient := clients.NewMockUserServiceClient()
+	cachedUserClient := clients.NewCachedUserServiceClient(mockUserClient, userRepo) // Wrap with cache
 	templateClient := clients.NewMockTemplateServiceClient()
 
 	// Channel registry with mock senders
@@ -61,7 +63,7 @@ func main() {
 
 	// Services
 	routingService := services.NewRoutingService(notificationRepo, deliveryLogRepo, channelRegistry)
-	orchestrator := services.NewOrchestrator(eventRepo, userClient, templateClient, routingService)
+	orchestrator := services.NewOrchestrator(eventRepo, cachedUserClient, templateClient, routingService)
 
 	log.Println("✓ All components initialized")
 
@@ -206,6 +208,34 @@ func createSchema(pool *pgxpool.Pool) error {
 
 	if _, err := pool.Exec(ctx, deliveryLogsTable); err != nil {
 		return fmt.Errorf("failed to create delivery_logs table: %w", err)
+	}
+
+	// Table 4: users - Cached user data from User Service
+	usersTable := `
+		CREATE TABLE IF NOT EXISTS users (
+			user_id VARCHAR(100) PRIMARY KEY,
+			org_id VARCHAR(100) NOT NULL,
+			email VARCHAR(255) NOT NULL,
+			phone VARCHAR(50),
+			name VARCHAR(255) NOT NULL,
+			roles TEXT[] NOT NULL,
+			notification_channels TEXT[] NOT NULL,
+			do_not_disturb BOOLEAN DEFAULT false,
+			timezone VARCHAR(50) DEFAULT 'UTC',
+			last_synced_at TIMESTAMP NOT NULL DEFAULT NOW(),
+			is_active BOOLEAN DEFAULT true,
+			created_at TIMESTAMP DEFAULT NOW(),
+			updated_at TIMESTAMP DEFAULT NOW()
+		);
+		
+		CREATE INDEX IF NOT EXISTS idx_users_org_id ON users(org_id);
+		CREATE INDEX IF NOT EXISTS idx_users_org_roles ON users(org_id) WHERE is_active = true;
+		CREATE INDEX IF NOT EXISTS idx_users_last_synced ON users(last_synced_at) WHERE is_active = true;
+		CREATE INDEX IF NOT EXISTS idx_users_roles_gin ON users USING GIN(roles);
+	`
+
+	if _, err := pool.Exec(ctx, usersTable); err != nil {
+		return fmt.Errorf("failed to create users table: %w", err)
 	}
 
 	return nil

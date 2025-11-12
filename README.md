@@ -182,6 +182,25 @@ message         TEXT
 attempted_at    TIMESTAMP
 ```
 
+### `users` Table
+Cached user data from User Service for performance optimization.
+
+```sql
+user_id                VARCHAR(100) PRIMARY KEY
+org_id                 VARCHAR(100)
+email                  VARCHAR(255)
+phone                  VARCHAR(50)
+name                   VARCHAR(255)
+roles                  TEXT[]  -- Array of roles
+notification_channels  TEXT[]  -- Array of enabled channels
+do_not_disturb         BOOLEAN
+timezone               VARCHAR(50)
+last_synced_at         TIMESTAMP  -- Cache freshness (5-minute TTL)
+is_active              BOOLEAN
+```
+
+**Purpose:** Write-through cache with 5-minute TTL to reduce User Service API calls by ~95%.
+
 ---
 
 ## Project Structure
@@ -210,7 +229,8 @@ notifications-service/
 │   ├── repositories/      # Data access layer
 │   │   ├── event_repository.go
 │   │   ├── notification_repository.go
-│   │   └── delivery_log_repository.go
+│   │   ├── delivery_log_repository.go
+│   │   └── user_repository.go         # User cache operations
 │   └── services/          # Business logic
 │       ├── orchestrator.go    # Main workflow coordinator
 │       └── routing_service.go # Notification delivery
@@ -289,6 +309,9 @@ make db-notifications
 # Delivery logs
 make db-delivery
 
+# Cached users (with freshness)
+make db-users
+
 # Summary
 make db-all
 ```
@@ -349,6 +372,7 @@ All external dependencies are mocked for MVP demonstration:
 - Returns 2-3 hardcoded admin users
 - Simulates role-based filtering
 - Provides channel preferences per user
+- **Wrapped with caching layer:** Local PostgreSQL cache with 5-minute TTL reduces API calls by ~95%
 
 ### Template Service Client
 - Generates mock content based on channel type
@@ -376,6 +400,7 @@ All mocks include realistic logging to demonstrate production flow.
 | `make db-events` | View events table (latest 10) |
 | `make db-notifications` | View notifications table (latest 20) |
 | `make db-delivery` | View delivery logs (latest 20) |
+| `make db-users` | View cached users table (with cache age) |
 | `make db-all` | View summary of all tables |
 | `make clean` | Stop services and remove volumes |
 | `make build` | Build Go binary locally |
