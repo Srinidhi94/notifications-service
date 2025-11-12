@@ -221,9 +221,17 @@ func (r *notificationRepository) UpdateRetryInfo(ctx context.Context, notificati
 	return nil
 }
 
-// GetFailedNotifications retrieves notifications that are eligible for retry.
-// Returns notifications with status='failed' ordered by next_retry_at (ready to retry first).
-// Future retry worker will use this method to find notifications needing retry.
+// GetFailedNotifications retrieves notifications eligible for retry processing.
+// Filters notifications with status='failed', next_retry_at <= current time, and retry_count < 3.
+// Results are ordered by next_retry_at (earliest retries first) to prioritize time-sensitive failures.
+// This method is designed for use by a future retry worker service.
+//
+// Parameters:
+//   - limit: Maximum number of notifications to retrieve per query
+//
+// Returns:
+//   - Slice of Notification pointers ready for retry attempt
+//   - Error if database query fails
 func (r *notificationRepository) GetFailedNotifications(ctx context.Context, limit int) ([]*models.Notification, error) {
 	query := `
 		SELECT 

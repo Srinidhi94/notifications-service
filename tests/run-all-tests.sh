@@ -1,6 +1,31 @@
 #!/bin/bash
 
-# Run all test scenarios for concurrent delivery and reliability features
+################################################################################
+# Master Test Suite: Concurrent Delivery & Reliability Features
+#
+# Purpose:
+#   Executes comprehensive test suite covering all concurrent delivery and
+#   reliability features implemented in the notification service.
+#
+# Test Coverage:
+#   1. CRITICAL Severity - Priority=1 assignment and processing
+#   2. LOW Severity - Priority=4 assignment and processing
+#   3. Idempotency - Duplicate event handling via PRIMARY KEY constraint
+#   4. Partial Failure - Per-channel retry with independent status tracking
+#
+# Prerequisites:
+#   - Docker and docker-compose installed
+#   - Notification service containers (Kafka, PostgreSQL, Service)
+#   - Network connectivity for inter-container communication
+#
+# Exit Codes:
+#   0 = All tests passed
+#   1 = One or more tests failed
+#
+# Usage:
+#   ./run-all-tests.sh
+#   make test-all
+################################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -1,7 +1,33 @@
 #!/bin/bash
 
-# Test: Partial Failure - Email fails, in-app succeeds
-# Expected: Email notifications status='failed' with retry metadata, in-app status='sent'
+################################################################################
+# Test Script: Partial Failure Handling
+#
+# Purpose:
+#   Validates per-channel retry architecture by simulating failure on one
+#   channel while allowing other channels to succeed. Demonstrates that
+#   notification delivery failures are isolated per channel, enabling
+#   independent retry without reprocessing successful channels.
+#
+# Test Scenario:
+#   1. Set MOCK_EMAIL_FAIL=true environment variable
+#   2. Send test event targeting multiple channels
+#   3. Email channel simulates SMTP timeout (fails)
+#   4. In-app channel processes normally (succeeds)
+#   5. Verify independent status tracking per channel
+#   6. Verify retry metadata set on failed notifications
+#
+# Expected Outcomes:
+#   - Email notifications: status='failed', next_retry_at IS NOT NULL
+#   - In-app notifications: status='sent', next_retry_at IS NULL
+#   - delivery_logs: Contains both success and failure entries
+#   - Event processing: Completes successfully despite partial failure
+#   - No duplicate notifications created on retry
+#
+# Exit Codes:
+#   0 = Test passed (partial failure handled correctly)
+#   1 = Test failed
+################################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

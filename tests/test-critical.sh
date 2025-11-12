@@ -1,7 +1,28 @@
 #!/bin/bash
 
-# Test: CRITICAL severity event processing
-# Expected: Priority=1, immediate processing, all notifications created
+################################################################################
+# Test Script: CRITICAL Severity Event Processing
+#
+# Purpose:
+#   Validates that events with CRITICAL severity are assigned highest priority
+#   and processed correctly through the notification pipeline.
+#
+# Test Scenario:
+#   1. Send event with severity='CRITICAL'
+#   2. Verify event stored with correct severity level
+#   3. Verify all notifications assigned priority=1 (highest)
+#   4. Verify complete end-to-end processing
+#
+# Expected Outcomes:
+#   - events table: 1 record with severity='CRITICAL'
+#   - notifications table: All records have priority=1
+#   - delivery_logs: All channels attempted delivery
+#   - No processing errors or exceptions
+#
+# Exit Codes:
+#   0 = Test passed
+#   1 = Test failed
+################################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

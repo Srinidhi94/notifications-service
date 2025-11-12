@@ -32,13 +32,31 @@ func NewRoutingService(
 	}
 }
 
-// DeliverNotification handles delivery of a pre-created notification.
-// Architecture for per-channel retry:
-//  1. Creates notification record in DB with status='pending'
-//  2. Attempts delivery via channel
-//  3. Updates status to 'sent' or 'failed' independently
-//  4. Sets retry metadata if delivery fails
-//  5. Each notification can be retried independently in the future
+// DeliverNotification executes delivery for a pre-prepared notification instance.
+// Implements per-channel retry architecture by tracking each delivery attempt independently.
+//
+// Workflow:
+//  1. Generates unique notification ID and initializes retry metadata
+//  2. Creates notification record in database with status='pending'
+//  3. Retrieves appropriate channel sender from registry
+//  4. Attempts delivery via channel-specific sender implementation
+//  5. Updates notification status based on delivery outcome:
+//     - Success: status='sent', retry metadata cleared
+//     - Failure: status='failed', next_retry_at scheduled for future worker
+//  6. Logs delivery attempt in delivery_logs table for audit trail
+//
+// This design enables independent retry of failed channels without reprocessing successful ones.
+// Future retry workers can query failed notifications and re-attempt delivery without duplicating
+// successful channel deliveries from the same event.
+//
+// Parameters:
+//   - ctx: Context for cancellation and timeout control
+//   - notification: Pre-prepared notification with content and routing information
+//
+// Returns:
+//   - Error if critical failure occurs (database unavailable, etc.)
+//   - Note: Channel delivery failures are logged but do not return error to prevent
+//     blocking concurrent delivery of other channels
 func (s *RoutingService) DeliverNotification(ctx context.Context, notification *models.Notification) error {
 	// Generate unique notification ID
 	notification.NotificationID = uuid.New().String()

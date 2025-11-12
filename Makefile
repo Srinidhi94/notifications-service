@@ -1,4 +1,4 @@
-.PHONY: help up down logs test db-events db-notifications db-delivery db-users db-all clean build
+.PHONY: help up down logs test test-all test-idempotency test-partial-failure test-critical test-low-severity db-events db-notifications db-delivery db-users db-all clean build
 
 # Default target - show help
 help:
@@ -9,7 +9,14 @@ help:
 	@echo "🚀 Quick Start:"
 	@echo "  make up        - Start all services (Postgres, Kafka, Service)"
 	@echo "  make logs      - View service logs (follow mode)"
-	@echo "  make test      - Send test event to Kafka"
+	@echo "  make test      - Send basic test event to Kafka"
+	@echo ""
+	@echo "🧪 Testing:"
+	@echo "  make test-all              - Run comprehensive test suite"
+	@echo "  make test-idempotency      - Test duplicate event handling"
+	@echo "  make test-partial-failure  - Test per-channel retry (email fails)"
+	@echo "  make test-critical         - Test CRITICAL severity event"
+	@echo "  make test-low-severity     - Test LOW severity event"
 	@echo ""
 	@echo "📊 Database:"
 	@echo "  make db-events         - View events table"
@@ -55,12 +62,42 @@ logs:
 	@echo "════════════════════════════════════════════════════════"
 	@docker-compose logs -f notification-service
 
-# Send test event to Kafka
+# Send basic test event to Kafka
 test:
 	@echo "Sending test event to Kafka..."
 	@./tests/test-kafka.sh
 	@echo ""
 	@echo "💡 Tip: Run 'make logs' to see the processing in real-time"
+
+# Run comprehensive test suite (all scenarios)
+test-all:
+	@echo "Running comprehensive test suite..."
+	@echo "════════════════════════════════════════════════════════"
+	@./tests/run-all-tests.sh
+
+# Test idempotency (duplicate event handling)
+test-idempotency:
+	@echo "Testing idempotency (duplicate event handling)..."
+	@echo "════════════════════════════════════════════════════════"
+	@./tests/test-duplicate.sh
+
+# Test partial failure handling (email fails, in-app succeeds)
+test-partial-failure:
+	@echo "Testing partial failure (per-channel retry)..."
+	@echo "════════════════════════════════════════════════════════"
+	@./tests/test-partial-failure.sh
+
+# Test CRITICAL severity event processing
+test-critical:
+	@echo "Testing CRITICAL severity event..."
+	@echo "════════════════════════════════════════════════════════"
+	@./tests/test-critical.sh
+
+# Test LOW severity event processing
+test-low-severity:
+	@echo "Testing LOW severity event..."
+	@echo "════════════════════════════════════════════════════════"
+	@./tests/test-low-severity.sh
 
 # View events table
 db-events:

@@ -1,7 +1,29 @@
 #!/bin/bash
 
-# Test: LOW severity event processing
-# Expected: Priority=4, still processed correctly
+################################################################################
+# Test Script: LOW Severity Event Processing
+#
+# Purpose:
+#   Validates that events with LOW severity are assigned lowest priority
+#   but still processed completely through the notification pipeline.
+#   Ensures low-priority events are not dropped or ignored.
+#
+# Test Scenario:
+#   1. Send event with severity='LOW'
+#   2. Verify event stored with correct severity level
+#   3. Verify all notifications assigned priority=4 (lowest)
+#   4. Verify notifications still delivered successfully
+#
+# Expected Outcomes:
+#   - events table: 1 record with severity='LOW'
+#   - notifications table: All records have priority=4, status='sent'
+#   - delivery_logs: All channels successfully delivered
+#   - Low priority does not prevent or delay processing
+#
+# Exit Codes:
+#   0 = Test passed
+#   1 = Test failed
+################################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -215,7 +215,10 @@ func (o *orchestrator) prepareNotifications(ctx context.Context, event *models.E
 	return notifications, nil
 }
 
-// calculatePriority maps event severity to numeric priority.
+// calculatePriority maps event severity levels to numeric priority values.
+// Priority determines processing order and retry behavior for failed notifications.
+// Lower values indicate higher priority (1 = highest, 4 = lowest).
+// Returns MEDIUM priority (3) as default for unknown severity levels.
 func (o *orchestrator) calculatePriority(severity string) int {
 	switch severity {
 	case "CRITICAL":

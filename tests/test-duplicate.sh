@@ -1,7 +1,30 @@
 #!/bin/bash
 
-# Test: Idempotency - Send same event twice, verify only processed once
-# Expected: 1 event record, 5 notifications, second attempt skipped
+################################################################################
+# Test Script: Idempotency Validation
+#
+# Purpose:
+#   Verifies that duplicate Kafka messages are handled gracefully through
+#   event-level idempotency checks. Prevents duplicate notification creation
+#   when Kafka redelivers messages (at-least-once delivery semantics).
+#
+# Test Scenario:
+#   1. Send event with specific event_id to Kafka
+#   2. Send identical event with same event_id again  
+#   3. Verify only 1 event record created in database
+#   4. Verify only 1 set of notifications created (not duplicated)
+#   5. Verify logs show idempotency detection message
+#
+# Expected Outcomes:
+#   - events table: 1 record with event_id
+#   - notifications table: 5 records (2 users × mixed channels)
+#   - Logs contain: "already processed (idempotency)"
+#   - No error or crash on duplicate processing attempt
+#
+# Exit Codes:
+#   0 = Test passed
+#   1 = Test failed
+################################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
