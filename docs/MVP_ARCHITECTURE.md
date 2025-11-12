@@ -1,7 +1,7 @@
 # MVP Architecture: Notification Service
 ## Technical Specification
 
-**Version:** 1.0 | **Target:** 2-3 weeks
+**Version:** 1.0
 
 ---
 
@@ -20,23 +20,22 @@ The MVP demonstrates a working notification flow: Kafka → Process → Mock Del
 External Services (Mocked)           Notification Service (We Build)
 ┌──────────────────────┐            ┌─────────────────────────────────┐
 │ User Service (API)   │            │ Orchestrator (business logic)   │
-│         ▲            │            │   │ calls User API (mocked)     │
+│         ▲            │            │   │ cache-first user lookups    │
 │         │ HTTP GET   │            │   │ calls Template API (mocked) │
 │         └────────────┼────────────┼───┘                             │
-│                      │            │                                  │
-│ Template Svc (API)   │            │   Routing Service               │
-│         ▲            │            │   ↓                              │
-│         │ HTTP POST  │            │ ┌─────────┬──────────┬────────┐│
-│         └────────────┼────────────┼─┘         │          │        ││
-│                      │            │ │Email    │SMS       │In-App  ││
-│ Rules Engine         │            │ │(mock)   │(mock)    │(mock)  ││
-│         │ Kafka      │            │ └────┬────┴────┬─────┴───┬────┘│
-│         └───────────▶│───────────▶│ Event Consumer               │
-└──────────────────────┘            │      └─────────┼─────────┘     │
-                                     │                ↓                │
-                                     │         PostgreSQL              │
+│     (on cache miss)  │            │                                  │
+│                      │            │   Routing Service               │
+│ Template Svc (API)   │            │   ↓                              │
+│         ▲            │            │ ┌─────────┬──────────┬────────┐│
+│         │ HTTP POST  │            │ │Email    │SMS       │In-App  ││
+│         └────────────┼────────────┼─│(mock)   │(mock)    │(mock)  ││
+│                      │            │ └────┬────┴────┬─────┴───┬────┘│
+│ Rules Engine         │            │ Event Consumer               │
+│         │ Kafka      │            │      └─────────┼─────────┘     │
+│         └───────────▶│───────────▶│                ↓                │
+└──────────────────────┘            │         PostgreSQL              │
                                      │   (events, notifications,       │
-                                     │    delivery_logs)               │
+                                     │    delivery_logs, users)        │
                                      └─────────────────────────────────┘
 ```
 
@@ -150,7 +149,25 @@ CREATE TABLE delivery_logs (
   message TEXT,
   attempted_at TIMESTAMP DEFAULT NOW()
 );
+
+-- User cache (reduces API calls by ~95%)
+CREATE TABLE users (
+  user_id VARCHAR(100) PRIMARY KEY,
+  org_id VARCHAR(100),
+  email VARCHAR(255),
+  phone VARCHAR(50),
+  name VARCHAR(255),
+  roles TEXT[],                    -- Array of roles
+  notification_channels TEXT[],    -- Array of enabled channels
+  do_not_disturb BOOLEAN,
+  timezone VARCHAR(50),
+  last_synced_at TIMESTAMP,        -- Cache freshness (5-min TTL)
+  is_active BOOLEAN DEFAULT true
+);
+CREATE INDEX idx_users_org_roles ON users USING GIN(roles);
 ```
+
+**Caching:** The `users` table caches User Service data locally with a 5-minute TTL. This reduces User Service API calls from ~1000/hour to ~50/hour while improving response time from 50ms to 2-5ms.
 
 ---
 
@@ -165,7 +182,7 @@ CREATE TABLE delivery_logs (
 ### 5.2 Orchestrator
 ```go
 ProcessEvent(event):
-  1. Get recipients from User Service (mocked)
+  1. Get recipients (cache-first, API on miss)
   2. For each recipient:
      For each channel in preferences:
        - Render template (mocked)
@@ -173,6 +190,8 @@ ProcessEvent(event):
        - Send via channel (mocked)
   3. Update delivery logs
 ```
+
+**Note:** User lookups check local cache first. If data is fresh (< 5 minutes), no API call is made. Stale or missing data triggers an API call and refreshes the cache.
 
 ### 5.3 Channel Interface
 ```go

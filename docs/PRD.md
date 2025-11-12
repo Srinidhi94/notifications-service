@@ -1,5 +1,4 @@
 # Product Requirements Document: Notification Service
-## WideField IAM Monitoring Platform
 
 **Version:** 1.0  
 **Date:** November 2025  
@@ -209,14 +208,14 @@ The Notification Service acts as a centralized notification hub that:
    ↓
 3. Notification Service consumes event
    ↓
-4. Calls User Service: "Get all admins + affected user for org X"
+4. Calls User Service if Cache Miss: "Get all admins + affected user for org X"
    ↓
 5. Calls Template Service: "Render template for email + in-app"
    ↓
-6. Creates 6 notifications (3 users × 2 channels)
+6. Creates N notifications (X users × Y channels)
    ↓
-7. Email Sender: Sends 3 emails
-8. In-App Sender: Creates 3 in-app notifications
+7. Email Sender: Sends X emails
+8. In-App Sender: Creates X in-app notifications
    ↓
 9. Updates delivery status in database
    ↓
@@ -359,4 +358,4 @@ The following features are excluded from MVP but planned for future phases:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0 | Nov 2025 | Engineering Team | Initial MVP specification |
+| 1.0 | Nov 2025 | Srinidhi Rao | Initial MVP specification |
